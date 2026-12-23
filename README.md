@@ -11,16 +11,10 @@ without implying that every patch is limited to suspend.
 
 ## Patch series
 
-The 7.2.15 update retains these four patches from the installed 7.2.11 kernel:
-
-1. `mtrr-expedite-cache-init-on-resume.patch`: early MTRR restoration for slow
-   secondary CPU bring-up after S3; original submission by Chris Paulson-Ellis:
-   <https://www.spinics.net/lists/kernel/msg6037880.html>.
-2. `amdgpu-mbp-s3-reset-experiment.patch`: exact-hardware, default-off reset
-   diagnostic. Keep `amdgpu.mbp_skip_s3_reset` disabled; it did not fix AMD S3.
-3. `amdgpu-gfx6-initialize-rings-before-cp-start.patch`: upstream GFX6 ring
-   initialization ordering backport.
-4. `amdgpu-gfx6-clear-rings-on-init.patch`: upstream GFX6 ring clearing backport.
+The 7.3.10 update retains one local patch,
+`mtrr-expedite-cache-init-on-resume.patch`, for early MTRR restoration during
+slow secondary CPU bring-up after S3. Original submission by Chris Paulson-Ellis:
+<https://www.spinics.net/lists/kernel/msg6037880.html>.
 
 The original switcheroo-OFF suspend guard is now part of upstream Linux, in
 [eadb85cca111](https://github.com/torvalds/linux/commit/eadb85cca111152bd334b861fb53747ab851d13a),
@@ -28,14 +22,15 @@ and its duplicate local patch has been removed. The local UVD status-register pa
 [800ea86e83e1](https://github.com/torvalds/linux/commit/800ea86e83e137395eba54103e5c459c2bc9965f),
 backported as [123e1d47db26](https://github.com/gregkh/linux/commit/123e1d47db26da2387c8ec0e0083a21656ac8195).
 Upstream checks for a nonzero firmware key-selection register to avoid repeating
-validation. The MTRR, default-off reset diagnostic, and two GFX6 patches still
-require local application against the 7.2.15 stable source.
+validation. Linux 7.3 also includes both GFX6 ring backports, so their local
+copies have been removed. The unsuccessful default-off S3 reset diagnostic has
+been retired. Its previous source is available in commit `4be50ac`.
 
 This branch updates the base kernel and official Arch configuration. It does
 not establish that dedicated-AMD deep resume works. The last recorded revision-4
 AMD deep-S3 test failed without enough persisted logs to identify the stage.
-Build success and patch application must be followed by separately approved
-hardware testing.
+Linux 7.3.4 includes the Apple SI VRAM-at-zero fix described below. Build success
+and patch application must be followed by separately approved hardware testing.
 
 ## CI build
 
@@ -175,8 +170,8 @@ from 7.1.11 to 7.2.3 and does not isolate the UVD patch as the sole cause.
 
 Revision 7.2.3.arch1-3 added the default-off, exact-hardware diagnostic parameter
 `amdgpu.mbp_skip_s3_reset`. A deep-S3 test confirmed the bypass marker, but the
-GPU still failed the gfx ring test after low-level resume. The bypass is not a
-working fix. It remains default-off and must stay off for the ring-fix test.
+GPU still failed the gfx ring test after low-level resume. The parameter has
+been removed from the 7.3.10 patch series.
 
 ## Upstream GFX6 ring initialization candidate
 
@@ -192,23 +187,41 @@ S3 resume. They were developed for reset support; they are not confirmed fixes
 for MacBook S3. Both apply to the exact upstream 7.2.3 source with zero fuzz.
 Compilation and complete source validation run on GitHub Actions.
 
-Before installation, preserve the currently installed custom-kernel package and
-boot images. This is an upgrade of `linux-mbp-suspend`, not a parallel kernel
-package. Do not assume a stock-kernel recovery entry is installed on the target.
-After an approved installation, verify a clean dedicated-AMD boot and confirm
-`mbp_skip_s3_reset=N`. Only then perform a separately approved deep-S3 test with
-RTC wake. Check actual S3 resume, gfx/SDMA ring health, UVD/VCE initialization,
-and usable graphics. Build success alone does not establish hardware success.
+The subsequent revision-4 deep-S3 test failed, with no persisted evidence
+identifying the failure stage.
 
-## 7.2.15 update branch
+## 7.3.10 update branch
 
-`update/7.2.15` starts at installed-source commit
-`1252761d82c3c336e5254488115977b554d09652`. It tracks official Arch packaging
-commit `a6ef53be1f83078a3311939f9b7df866853d2a04` for `7.2.15.arch1-1`,
+`update/7.3.10` starts at installed-source commit
+`4be50ac0faf71a2b38c956e68589e7f2b51fa60f`. It tracks official Arch packaging
+commit `2f2a49f2b5762d11eab59897d2dc487a53bf70d0` for `7.3.10.arch1-1`,
 retaining the single `linux-mbp-suspend` package and its existing build scope.
 Patch application rejects fuzz and reversed/already-applied patches. The
-expected release is `7.2.15-arch1-1-mbp-suspend`.
+expected release is `7.3.10-arch1-1-mbp-suspend`.
 
-The historical revision-4 candidate description above is retained as context;
-its subsequent deep-S3 test failed, with no persisted evidence identifying the
-failure stage. No dedicated-AMD sleep fix is claimed by this update.
+The key AMD changes are available in the upstream kernel:
+
+- [Reset SI ASIC on MacBookPros with VRAM at 0](https://github.com/torvalds/linux/commit/5b56ede880317bd912f914d5cd38ba1d357677fa),
+  backported to 7.3.4 as `291d1ff1745400c09ec6d025877545ed94417edc`.
+  Reset and post the GPU at probe to establish the VBIOS VRAM layout before
+  any later resume. The author reported four successful deep-S3 cycles on
+  the MacBookPro11,5 with a patched 7.2.5.
+- [Enable GFX6 IP block soft reset recovery](https://github.com/torvalds/linux/commit/6f653bc88d56be4e49ca0423130de6c4b78afd8f)
+  in 7.3, which incorporates the two previously carried ring fixes and
+  compute CLEAR_STATE initialization.
+- 7.3.8 preserves other drivers' switcheroo handlers, including Apple GMUX,
+  when amdgpu unloads (`bb5c467e53191425991d2a54f77eb3b26e2fdf69`).
+- 7.3.10 drains queued GPU submissions before suspend
+  (`1ea61947d627eab5b939b4e9c77aba232b1b4ce5`) and posts the ASIC after a
+  successful reset at initialization (`dc13e69f331b999cf91616f06fae9878d3fe70d6`).
+
+Source signatures and checksums were verified. The MTRR patch applied with
+zero fuzz and both affected x86 objects compiled. `make olddefconfig` matched
+the new Arch configuration, including `CONFIG_DRM_AMDGPU_SI=y`,
+`CONFIG_DRM_AMD_DC_SI=y` and `CONFIG_DRM_AMD_DC_DCE=y`.
+
+Before installation, preserve a verified 7.2.15 rollback set. After an approved
+installation, validate integrated mode first. On a separately approved AMD
+boot, check GPU probe/reset, VRAM layout, graphics, HDMI and deep-S3 resume
+with RTC wake and improved failure capture. Dedicated-AMD sleep remains
+unverified locally.
