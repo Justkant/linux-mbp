@@ -26,11 +26,10 @@ validation. Linux 7.3 also includes both GFX6 ring backports, so their local
 copies have been removed. The unsuccessful default-off S3 reset diagnostic has
 been retired. Its previous source is available in commit `4be50ac`.
 
-This branch updates the base kernel and official Arch configuration. It does
-not establish that dedicated-AMD deep resume works. The last recorded revision-4
-AMD deep-S3 test failed without enough persisted logs to identify the stage.
-Linux 7.3.4 includes the Apple SI VRAM-at-zero fix described below. Build success
-and patch application must be followed by separately approved hardware testing.
+The 7.3.10 update includes the Apple SI VRAM-at-zero fix from Linux 7.3.4.
+Both Intel and dedicated AMD boot passed hardware testing, including one
+dedicated-AMD deep-S3 resume. See the [validation results](#7310-validation)
+below.
 
 ## CI build
 
@@ -73,8 +72,8 @@ jobs. Set `MBP_KERNEL_JOBS=4`, for example, to change the local parallelism.
 
 This package can install alongside Arch's stock `linux` package because it does
 not conflict with or replace it. A validated machine may instead use this
-package as its only installed kernel, with explicit Intel and AMD rEFInd entries
-pointing to the same custom kernel and matched initramfs.
+package as its only installed kernel, with Intel and AMD boot modes pointing
+to the same custom kernel and matched initramfs.
 
 Before installing, preserve the currently installed custom-kernel package,
 kernel, initramfs and boot configuration as a verified rollback set. This is an
@@ -87,19 +86,18 @@ pacman -Q linux-mbp-suspend
 df -B1 /boot
 ```
 
-The target MacBook currently mounts `/boot` read-only. Do not enable a
-fallback image. Install only after confirming at least 80,000,000 bytes are
-free; restore the read-only mount after verifying the installation:
+The target MacBook normally mounts `/boot` read-write. Do not enable a
+fallback image on its space-constrained ESP. Install only after confirming at
+least 80,000,000 bytes are free. If `/boot` is read-only, remount it writable
+for installation and restore its previous mount mode afterward.
 
 ```bash
-sudo mount -o remount,rw /boot
 sudo pacman -U ./linux-mbp-suspend-*.pkg.tar.zst
 pacman -Q linux-mbp-suspend
 ls -lh /boot/vmlinuz-linux-mbp-suspend \
   /boot/initramfs-linux-mbp-suspend.img
 cat /etc/mkinitcpio.d/linux-mbp-suspend.preset
 sync
-sudo mount -o remount,ro /boot
 ```
 
 Do not reboot if package installation or initramfs generation fails. Repair or
@@ -190,7 +188,7 @@ Compilation and complete source validation run on GitHub Actions.
 The subsequent revision-4 deep-S3 test failed, with no persisted evidence
 identifying the failure stage.
 
-## 7.3.10 update branch
+## 7.3.10 update
 
 `update/7.3.10` starts at installed-source commit
 `4be50ac0faf71a2b38c956e68589e7f2b51fa60f`. It tracks official Arch packaging
@@ -220,8 +218,22 @@ zero fuzz and both affected x86 objects compiled. `make olddefconfig` matched
 the new Arch configuration, including `CONFIG_DRM_AMDGPU_SI=y`,
 `CONFIG_DRM_AMD_DC_SI=y` and `CONFIG_DRM_AMD_DC_DCE=y`.
 
-Before installation, preserve a verified 7.2.15 rollback set. After an approved
-installation, validate integrated mode first. On a separately approved AMD
-boot, check GPU probe/reset, VRAM layout, graphics, HDMI and deep-S3 resume
-with RTC wake and improved failure capture. Dedicated-AMD sleep remains
-unverified locally.
+## 7.3.10 validation
+
+The [CI build](https://github.com/Justkant/linux-mbp/actions/runs/51389707814)
+succeeded for commit `08cdb783d6d6a98f09dcf18af580d64aee648b96`. The downloaded
+package was verified using the CI checksum and installed with a verified
+7.2.15 rollback set.
+
+- 2026-12-23: Intel boot passed on MacBookPro11,5. The internal panel was
+  driven by i915, and the inactive AMD GPU was powered off through switcheroo.
+- 2026-12-24: Dedicated AMD boot passed. The internal panel was driven by
+  amdgpu. One deep-S3 cycle lasted 152 seconds and resumed successfully.
+  Boot VRAM was mapped at `0x000000F400000000`; the PCIe GART address was
+  identical at boot and resume, and UVD and VCE reinitialized successfully.
+  No AMDGPU timeout or failure appeared in the bounded resume journal.
+- The 7.3 kernel changed Apple's SMC hwmon interface. mbpfan 2.5.0 restored
+  fan daemon compatibility, and both fans remained controlled after S3.
+
+Repeated and longer sleep cycles, HDMI, Intel deep S3 on 7.3.10, and runtime
+display GPU switching remain unverified.
